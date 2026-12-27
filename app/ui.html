@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>fake-toko — Hệ thống Giả lập Đông Quang (東光電気工事)</title>
+  <style>
+    :root { --bg:#f4f6f9; --card:#fff; --line:#e2e8f0; --ink:#0f172a; --sub:#475569; --brand:#1d4ed8; --ok:#15803d; --okbg:#dcfce7; --warn:#b45309; --warnbg:#fef3c7; --bad:#b91c1c; --badbg:#fee2e2; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--ink); font-size:14px; }
+    header { background:#0f172a; color:#fff; padding:14px 20px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; }
+    header h1 { margin:0; font-size:17px; }
+    header .meta { font-size:12px; color:#cbd5e1; display:flex; gap:12px; flex-wrap:wrap; }
+    nav { background:#fff; border-bottom:1px solid var(--line); display:flex; gap:4px; padding:0 16px; overflow-x:auto; }
+    nav button { border:0; background:none; padding:12px 16px; cursor:pointer; font-weight:600; color:var(--sub); border-bottom:2px solid transparent; white-space:nowrap; }
+    nav button.active { color:var(--brand); border-bottom-color:var(--brand); }
+    main { max-width:1320px; margin:18px auto; padding:0 16px 40px; }
+    section.tab { display:none; flex-direction:column; gap:14px; }
+    section.tab.active { display:flex; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; }
+    .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; }
+    .kpi { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+    .kpi .lbl { font-size:12px; color:var(--sub); }
+    .kpi .val { font-size:22px; font-weight:700; margin-top:4px; font-variant-numeric:tabular-nums; }
+    .actions { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+    .btn { border:1px solid var(--line); background:#fff; color:var(--ink); padding:8px 12px; border-radius:7px; cursor:pointer; font-weight:600; font-size:13px; text-decoration:none; display:inline-flex; align-items:center; gap:6px; }
+    .btn.primary { background:var(--brand); color:#fff; border-color:var(--brand); }
+    .btn.danger { background:var(--badbg); color:var(--bad); border-color:#fecaca; }
+    .table-wrap { overflow-x:auto; }
+    table { width:100%; border-collapse:collapse; font-size:13px; }
+    th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+    th { background:#f8fafc; color:var(--sub); font-weight:600; white-space:nowrap; }
+    .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700; }
+    .badge.ok { background:var(--okbg); color:var(--ok); }
+    .badge.warn { background:var(--warnbg); color:var(--warn); }
+    .badge.bad { background:var(--badbg); color:var(--bad); }
+    code, pre { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:12px; }
+    pre { background:#0f172a; color:#e2e8f0; padding:12px; border-radius:8px; overflow:auto; max-height:280px; margin:8px 0 0; }
+    select, input, textarea { padding:7px 9px; border:1px solid var(--line); border-radius:6px; font:inherit; }
+    .grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:14px; }
+    #toast { position:fixed; bottom:16px; right:16px; background:#0f172a; color:#fff; padding:10px 14px; border-radius:8px; display:none; z-index:99; max-width:420px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>fake-toko — Đông Quang Emulator (東光電気工事)</h1>
+    <div class="meta">
+      <span id="meta-clock">JST: —</span>
+      <span id="meta-s3">S3: —</span>
+      <span id="meta-fault">Fault: normal</span>
+    </div>
+  </header>
+  <nav>
+    <button class="active" data-tab="hub">1. IF-5 Data Hub</button>
+    <button data-tab="fault">2. Fault &amp; Reconcile Lab</button>
+    <button data-tab="erp">3. Toko ERP &amp; Files (IF-4/4b/4c)</button>
+    <button data-tab="qmr">4. 品質管理報告書 Viewer</button>
+    <button data-tab="sso">5. Entra ID &amp; EventBridge Relay</button>
+  </nav>
+  <main>
+    <!-- Tab 1: IF-5 Data Hub -->
+    <section class="tab active" id="tab-hub">
+      <div class="kpis" id="hub-kpis"></div>
+      <div class="card actions">
+        <button class="btn primary" onclick="pullNow()">Quét &amp; Nhận CSV ngay</button>
+        <button class="btn danger" onclick="probePerm()">Thử ghi/xóa trái phép (Test 403)</button>
+        <button class="btn" onclick="refreshAll()">Làm mới</button>
+      </div>
+      <div class="card" id="probe-box" style="display:none">
+        <strong>Kết quả kiểm tra phân quyền IAM (`toko-integration-reader`)</strong>
+        <pre id="probe-out"></pre>
+      </div>
+      <div class="card table-wrap">
+        <strong>Lịch sử tệp đã kéo từ S3 (`toko/*`)</strong>
+        <table id="tbl-ingested">
+          <thead><tr><th>Job Code</th><th>Dataset</th><th>Encoding / BOM</th><th>Dòng / Distinct</th><th>Guard</th><th>SHA-256</th><th>Fault</th><th>Cách B Receipts</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Tab 2: Fault & Reconcile Lab -->
+    <section class="tab" id="tab-fault">
+      <div class="card">
+        <strong>Bộ điều khiển Fault Injection (`IF-5` đối chiếu &amp; cảnh báo quá hạn 24h)</strong>
+        <div class="actions" style="margin-top:10px">
+          <select id="fault-mode">
+            <option value="normal">normal (Khớp chuẩn)</option>
+            <option value="pause_pickup">pause_pickup (Tạm dừng lấy → test quá hạn 24h)</option>
+            <option value="pickup_only_no_report">pickup_only_no_report (Chỉ lấy, chưa gửi report)</option>
+            <option value="missing_rows">missing_rows (Thiếu N dòng)</option>
+            <option value="duplicate_rows">duplicate_rows (Trùng N dòng)</option>
+            <option value="corrupt_sha256">corrupt_sha256 (Sai mã băm SHA-256)</option>
+          </select>
+          <input id="fault-delta" type="number" min="0" value="4" style="width:90px" placeholder="delta" />
+          <input id="fault-times" type="number" min="1" placeholder="lượt (trống=mãi)" style="width:140px" />
+          <button class="btn primary" onclick="saveFault()">Áp dụng Fault</button>
+          <button class="btn" onclick="clearFault()">Về bình thường</button>
+        </div>
+        <pre id="fault-current"></pre>
+      </div>
+      <div class="card">
+        <strong>Gửi lại báo cáo `import_report` thủ công (Cách B Dropzone)</strong>
+        <div class="actions" style="margin-top:10px">
+          <input id="mr-job" placeholder="Job Code (vd: J-2026-1226-01)" />
+          <input id="mr-ds" value="v_shiteki" style="width:140px" />
+          <input id="mr-rows" type="number" value="0" style="width:90px" />
+          <input id="mr-sha" placeholder="64 ký tự SHA-256" style="width:280px" />
+          <button class="btn primary" onclick="sendManualReport()">Ghi biên nhận JSON</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 3: Toko ERP & Files -->
+    <section class="tab" id="tab-erp">
+      <div class="card">
+        <strong>Xuất tệp đầu vào cho AIKOTO (IF-4 / IF-4b / IF-4c / IF-3)</strong>
+        <div class="actions" style="margin-top:10px">
+          <a class="btn primary" href="/api/generate/if4_process?project_key=25%E6%9D%B10123-00&snapshot=T1">IF-4 工程管理CSV (T1)</a>
+          <a class="btn" href="/api/generate/if4_process?project_key=25%E6%9D%B10123-00&snapshot=T2">IF-4 工程管理CSV (T2)</a>
+          <a class="btn danger" href="/api/generate/if4_process?project_key=25%E6%9D%B10123-00&snapshot=T1&duplicate=true">IF-4 Lỗi trùng ID (AC-32)</a>
+          <a class="btn primary" href="/api/generate/if4b_remaining?fmt=xlsx">IF-4b 残工事リスト (.xlsx)</a>
+          <a class="btn" href="/api/generate/if4b_remaining?fmt=csv">IF-4b 残工事リスト (.csv)</a>
+          <a class="btn" href="/api/generate/if4c_settings">IF-4c 設定CSV (9 cột)</a>
+          <a class="btn" href="/api/generate/if4c_partners?scale=sample">IF-4c 協力会社 (60 dòng)</a>
+          <a class="btn" href="/api/generate/if4c_partners?scale=full_25767">IF-4c 協力会社 (25,767 dòng)</a>
+          <a class="btn" href="/api/generate/if3_external">IF-3 外部指摘</a>
+        </div>
+      </div>
+      <div class="card table-wrap">
+        <strong>Danh sách công trường Toko ERP (`constructions`)</strong>
+        <table id="tbl-erp">
+          <thead><tr><th>工事キー</th><th>振替元親番</th><th>Tên công trường</th><th>Chi nhánh / Miền</th><th>請負金額</th><th>Lịch 検査関係</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Tab 4: QMR Viewer -->
+    <section class="tab" id="tab-qmr">
+      <div class="card">
+        <strong>Đối soát `品質管理報告書` CSV (22 cột / 35 cột / 6 cột / 4 cột) với kho `IF-5`</strong>
+        <div class="actions" style="margin-top:10px">
+          <label>Báo cáo chi tiết: <input type="file" id="qmr-detail" accept=".csv" /></label>
+          <label>Bảng 6 cột (tùy chọn): <input type="file" id="qmr-byclass" accept=".csv" /></label>
+          <button class="btn primary" onclick="verifyQmr()">Kiểm toán báo cáo</button>
+        </div>
+        <pre id="qmr-out">Chọn tệp CSV xuất từ AIKOTO để kiểm toán...</pre>
+      </div>
+    </section>
+
+    <!-- Tab 5: Mock Entra ID & EventBridge Relay -->
+    <section class="tab" id="tab-sso">
+      <div class="grid2">
+        <div class="card">
+          <strong>Mock Microsoft Entra ID (OIDC v2.0)</strong>
+          <div class="actions" style="margin-top:8px">
+            <span id="oidc-kid" class="badge ok">kid: —</span>
+            <button class="btn primary" onclick="rotateOidcKey()">Xoay khóa JWKS (Rotate kid)</button>
+          </div>
+          <div class="table-wrap" style="margin-top:10px">
+            <table id="tbl-personas"><thead><tr><th>Persona</th><th>Email</th><th>Groups</th><th>xms_edov</th></tr></thead><tbody></tbody></table>
+          </div>
+        </div>
+        <div class="card">
+          <strong>EventBridge / MinIO Bucket Notification Relay</strong>
+          <div class="actions" style="margin-top:8px">
+            <button class="btn" onclick="setRelay('minio_s3')">Raw MinIO S3</button>
+            <button class="btn" onclick="setRelay('aws_eventbridge')">AWS EventBridge Envelope</button>
+          </div>
+          <pre id="events-out"></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+  <div id="toast"></div>
+  <script>
+    const toast = (msg) => { const el = document.getElementById('toast'); el.textContent = msg; el.style.display = 'block'; setTimeout(() => el.style.display = 'none', 3200); };
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (m) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    document.querySelectorAll('nav button').forEach((btn) => {
+      btn.onclick = () => {
+        document.querySelectorAll('nav button').forEach((b) => b.classList.remove('active'));
+        document.querySelectorAll('section.tab').forEach((t) => t.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+      };
+    });
+
+    async function refreshAll() {
+      const [st, ing, erp, oidc, ev] = await Promise.all([
+        fetch('/api/status').then((r) => r.json()),
+        fetch('/api/ingested').then((r) => r.json()),
+        fetch('/api/erp/constructions').then((r) => r.json()),
+        fetch('/api/oidc/personas').then((r) => r.json()),
+        fetch('/api/events?limit=25').then((r) => r.json()),
+      ]);
+      document.getElementById('meta-clock').textContent = 'JST: ' + st.clockJst;
+      document.getElementById('meta-s3').textContent = `S3(${st.s3Mode}): ${st.bucket}/${st.inboundPrefix}`;
+      document.getElementById('meta-fault').textContent = 'Fault: ' + st.activeFault.mode;
+      document.getElementById('fault-current').textContent = JSON.stringify(st.activeFault, null, 2);
+      document.getElementById('oidc-kid').textContent = 'kid: ' + oidc.activeKid;
+
+      const c = st.counts;
+      document.getElementById('hub-kpis').innerHTML = [
+        ['Tệp đã nhận', c.ingestedFiles],
+        ['v_shiteki (dòng / unique)', `${c.v_shiteki_rows} / ${c.v_shiteki_distinct}`],
+        ['v_site_summary', c.v_site_summary],
+        ['v_inspection_round', c.v_inspection_round],
+        ['v_review_queue', c.v_review_queue],
+        ['Biên nhận Cách B đã phát', c.receipts],
+      ].map(([l, v]) => `<div class="kpi"><div class="lbl">${esc(l)}</div><div class="val">${esc(v)}</div></div>`).join('');
+
+      document.querySelector('#tbl-ingested tbody').innerHTML = ing.items.map((x) => `
+        <tr>
+          <td><code>${esc(x.job_code)}</code>${x.republish_detected ? ' <span class="badge warn">republish</span>' : ''}</td>
+          <td>${esc(x.dataset)}</td>
+          <td>${esc(x.encoding_detected)} ${x.bom_present ? '<span class="badge ok">BOM</span>' : ''}</td>
+          <td>${x.row_count}${x.distinct_findings !== null ? ' / ' + x.distinct_findings : ''}</td>
+          <td>${x.formula_guarded_cells}</td>
+          <td><code>${esc(String(x.raw_sha256).slice(0, 12))}…</code></td>
+          <td><span class="badge ${x.fault_injected === 'none' ? 'ok' : 'warn'}">${esc(x.fault_injected)}</span></td>
+          <td>${x.pickup_receipt_key ? 'pickup✓ ' : ''}${x.import_report_key ? 'report✓' : ''}</td>
+        </tr>`).join('') || '<tr><td colspan="8">Chưa nhận tệp CSV nào.</td></tr>';
+
+      document.querySelector('#tbl-erp tbody').innerHTML = erp.items.map((x) => `
+        <tr>
+          <td><code>${esc(x.project_key)}</code></td>
+          <td>${esc(x.transfer_from_parent_no || '—')}</td>
+          <td>${esc(x.site_name)}</td>
+          <td>${esc(x.branch_name)} · <span class="badge ok">${esc(x.area_group)}</span></td>
+          <td>${Number(x.contract_amount_jpy).toLocaleString()}円</td>
+          <td>${x.scheduleCount} mục ${x.is_over_100m ? '(≥1億円)' : ''}</td>
+        </tr>`).join('');
+
+      document.querySelector('#tbl-personas tbody').innerHTML = oidc.personas.map((p) => `
+        <tr>
+          <td><strong>${esc(p.id)}</strong></td>
+          <td><code>${esc(p.email)}</code></td>
+          <td>${esc(p.groups.join(', ') || '—')}</td>
+          <td><span class="badge ${p.xms_edov ? 'ok' : 'bad'}">${p.xms_edov}</span></td>
+        </tr>`).join('');
+
+      document.getElementById('events-out').textContent = JSON.stringify({ relayFormat: st.relayFormat, events: ev.items.slice(0, 10) }, null, 2);
+    }
+
+    async function pullNow() {
+      const res = await fetch('/api/pull', { method: 'POST' }).then((r) => r.json());
+      toast(`Đã quét: ${(res.processed || []).length} tệp mới` + (res.skipped ? ` (${res.skipped})` : ''));
+      refreshAll();
+    }
+    async function probePerm() {
+      const res = await fetch('/api/probe-permissions', { method: 'POST' }).then((r) => r.json());
+      document.getElementById('probe-box').style.display = 'block';
+      document.getElementById('probe-out').textContent = JSON.stringify(res, null, 2);
+      toast(res.allDenied ? 'Tất cả 3 thao tác trái phép đều bị chặn (403 AccessDenied)!' : 'Cảnh báo: có quyền chưa bị chặn!');
+    }
+    async function saveFault() {
+      const body = {
+        mode: document.getElementById('fault-mode').value,
+        delta: Number(document.getElementById('fault-delta').value || 0),
+        times: document.getElementById('fault-times').value || null,
+      };
+      await fetch('/api/faults', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+      toast('Đã áp dụng Fault: ' + body.mode);
+      refreshAll();
+    }
+    async function clearFault() {
+      await fetch('/api/faults', { method: 'DELETE' });
+      toast('Đã xóa Fault → chế độ bình thường');
+      refreshAll();
+    }
+    async function sendManualReport() {
+      const body = {
+        jobCode: document.getElementById('mr-job').value,
+        dataset: document.getElementById('mr-ds').value,
+        reportedRows: Number(document.getElementById('mr-rows').value || 0),
+        reportedSha256: document.getElementById('mr-sha').value,
+      };
+      const r = await fetch('/api/manual-import-report', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+      toast(r.ok ? 'Đã ghi biên nhận JSON lên toko-reports/' : 'Lỗi: ' + await r.text());
+      refreshAll();
+    }
+    async function verifyQmr() {
+      const fd = new FormData();
+      const f1 = document.getElementById('qmr-detail').files[0];
+      if (!f1) return toast('Hãy chọn tệp CSV báo cáo chi tiết');
+      fd.append('detail', f1);
+      const f2 = document.getElementById('qmr-byclass').files[0];
+      if (f2) fd.append('by_class', f2);
+      const res = await fetch('/api/qmr/verify', { method: 'POST', body: fd }).then((r) => r.json());
+      document.getElementById('qmr-out').textContent = JSON.stringify(res, null, 2);
+      toast('Kết quả QMR: ' + res.status);
+    }
+    async function rotateOidcKey() {
+      const res = await fetch('/api/oidc/rotate-key', { method: 'POST' }).then((r) => r.json());
+      toast('Đã xoay khóa JWKS → ' + res.activeKid);
+      refreshAll();
+    }
+    async function setRelay(fmt) {
+      await fetch('/api/relay/format', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ format: fmt }) });
+      toast('Đã đổi định dạng relay → ' + fmt);
+      refreshAll();
+    }
+    refreshAll();
+  </script>
+</body>
+</html>
